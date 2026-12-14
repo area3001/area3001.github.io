@@ -1,0 +1,63 @@
+name: Dependabot auto-merge
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.repository == 'area3001/area3001.github.io' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Verify Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Merge after CI and deploy
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          for attempt in {1..30}; do
+            result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f "head_sha=$HEAD_SHA" |
+              jq -r --argjson pr "$PR_NUMBER" '
+                first(.workflow_runs[] | select(any(.pull_requests[]; .number == $pr)))
+                // {} | if .status == "completed" then .conclusion else "pending" end')
+            case "$result" in
+              success) break ;;
+              pending)
+                if [[ "$attempt" == 30 ]]; then
+                  echo "::error::Timed out waiting for CI on $HEAD_SHA"
+                  exit 1
+                fi
+                sleep 10
+                ;;
+              *)
+                echo "::error::CI for $HEAD_SHA concluded with $result; leaving the PR open"
+                exit 1
+                ;;
+            esac
+          done
+
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"
+          # A merge made with GITHUB_TOKEN does not trigger the push deployment.
+          gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
