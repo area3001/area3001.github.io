@@ -48,6 +48,8 @@ npm run lint     # run eslint
 npm run preview  # preview production build
 ```
 
+The build uses the stable TypeScript 7 compiler. ESLint keeps the TypeScript 6 API through `@typescript/typescript6`.
+
 ## Project Structure
 
 ```text
@@ -73,7 +75,7 @@ src/
 
 ## Dependency Updates
 
-Dependabot checks npm dependencies and GitHub Actions weekly. Minor and patch updates are grouped into one pull request per ecosystem. Verified Dependabot minor and patch PRs are squash-merged only after CI passes `npm run build` and `npm run lint` for the same PR revision, then the workflow triggers a GitHub Pages deployment. Major updates and PRs without a recognized minor or patch update type are left for manual review.
+Dependabot checks npm dependencies and GitHub Actions weekly. Minor and patch updates are grouped into one pull request per ecosystem. After PR CI passes `npm run build` and `npm run lint`, a separate workflow verifies the signed Dependabot update metadata, squash-merges eligible minor/patch updates at the tested revision, and triggers GitHub Pages deployment. Major updates and PRs without a recognized minor or patch update type are left for manual review.
 
 ## Font
 

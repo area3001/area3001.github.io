@@ -1,9 +1,9 @@
 name: Dependabot auto-merge
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 permissions: {}
 
@@ -11,52 +11,60 @@ jobs:
   merge:
     if: >-
       github.repository == 'area3001/area3001.github.io' &&
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 3
     permissions:
       actions: write
       contents: write
       pull-requests: write
     steps:
-      - name: Verify Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-
       - name: Merge after CI and deploy
-        if: >-
-          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-patch'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
-          for attempt in {1..30}; do
-            result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f event=pull_request -f "head_sha=$HEAD_SHA" |
-              jq -r --argjson pr "$PR_NUMBER" '
-                first(.workflow_runs[] | select(any(.pull_requests[]; .number == $pr)))
-                // {} | if .status == "completed" then .conclusion else "pending" end')
-            case "$result" in
-              success) break ;;
-              pending)
-                if [[ "$attempt" == 30 ]]; then
-                  echo "::error::Timed out waiting for CI on $HEAD_SHA"
-                  exit 1
-                fi
-                sleep 10
-                ;;
-              *)
-                echo "::error::CI for $HEAD_SHA concluded with $result; leaving the PR open"
-                exit 1
-                ;;
-            esac
-          done
+          # A workflow run can lose its PR association; resolve the live PR by its head branch.
+          prs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base=main -f "head=${GITHUB_REPOSITORY_OWNER}:$HEAD_REF")
+          pr=$(jq -e 'if length == 1 then .[0] else {} end' <<< "$prs")
+          PR_NUMBER=$(jq -r '.number // empty' <<< "$pr")
+          if ! jq -e --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and (.draft | not) and .base.ref == "main" and
+            .user.login == "dependabot[bot]" and .head.repo.full_name == $repo and
+            .head.sha == $sha' <<< "$pr" >/dev/null; then
+            echo "::notice::No open Dependabot PR matches the tested revision; skipping"
+            exit 0
+          fi
+
+          commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=2")
+          if ! jq -e --arg sha "$HEAD_SHA" '
+            length == 1 and .[0].sha == $sha and .[0].author.login == "dependabot[bot]" and
+            .[0].commit.verification.verified' <<< "$commits" >/dev/null; then
+            echo "::notice::PR #$PR_NUMBER is not a single verified Dependabot commit; skipping"
+            exit 0
+          fi
+
+          # Read signed metadata, not the editable PR body or output from the PR runner.
+          eligible=$(jq -r '.[0].commit.message' <<< "$commits" | ruby -ryaml -e '
+            document = STDIN.read[/^---\n(.*?)^\.\.\.$/m, 1]
+            metadata = YAML.safe_load(document) if document
+            updates = metadata["updated-dependencies"] if metadata.is_a?(Hash)
+            allowed = %w[version-update:semver-minor version-update:semver-patch]
+            puts(updates.is_a?(Array) && !updates.empty? && updates.all? { |update|
+              update.is_a?(Hash) && allowed.include?(update["update-type"])
+            })
+          ')
+          if [[ "$eligible" != true ]]; then
+            echo "::notice::PR #$PR_NUMBER is not a verified minor or patch update; leaving it open"
+            exit 0
+          fi
 
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"
           # A merge made with GITHUB_TOKEN does not trigger the push deployment.
