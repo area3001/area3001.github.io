@@ -187,10 +187,10 @@ export default function Contact({ displayMode }: { displayMode: DisplayMode }) {
   const [inputReady, setInputReady] = useState(false);
   const [cursorToken, setCursorToken] = useState("_");
   const [activePairId, setActivePairId] = useState<string | null>(null);
-  const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
   const [unlocked, setUnlocked] = useState(
     () => new URLSearchParams(window.location.search).has("bypass")
   );
+  const [showSuccessOverlay, setShowSuccessOverlay] = useState(unlocked);
   const [formState, handleSubmit] = useForm("mwvykzjl");
   const gameOver = attemptsLeft <= 0 && !unlocked;
   const mobileCells = [...puzzle.left.lines.flat(), ...puzzle.right.lines.flat()];
@@ -213,12 +213,6 @@ export default function Contact({ displayMode }: { displayMode: DisplayMode }) {
       `[TERMLINK DEBUG] Nice hacking skills. The current password is: ${puzzle.password}`
     );
   }, [puzzle.password]);
-
-  useEffect(() => {
-    if (unlocked) {
-      setShowSuccessOverlay(true);
-    }
-  }, [unlocked]);
 
   useEffect(() => {
     if (!showSuccessOverlay) {
@@ -253,16 +247,13 @@ export default function Contact({ displayMode }: { displayMode: DisplayMode }) {
     setUsedPairs([]);
     setCursorToken("_");
     setActivePairId(null);
+    setInputReady(false);
     setBootCycle((current) => current + 1);
     setUnlocked(false);
     setShowSuccessOverlay(false);
-
   };
 
   useEffect(() => {
-    setInputReady(false);
-    setLogs([{ id: `boot-${bootCycle}`, text: "> BOOTING TERMINAL..." }]);
-
     const timeoutIds: number[] = [];
 
     BOOT_LINES.forEach((line, index) => {
@@ -300,6 +291,7 @@ export default function Contact({ displayMode }: { displayMode: DisplayMode }) {
 
     if (word === puzzle.password) {
       setUnlocked(true);
+      setShowSuccessOverlay(true);
       appendLog(`> ${word} / LIKENESS=${WORD_LENGTH}`);
       appendLog("> PASSWORD ACCEPTED. ACCESS GRANTED");
       return;

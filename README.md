@@ -71,6 +71,10 @@ src/
 - SPA rewrites are configured in `vercel.json` so all routes resolve to `index.html`.
 - Canonical URLs are managed at runtime in `src/components/Seo.tsx`.
 
+## Dependency Updates
+
+Dependabot checks npm dependencies and GitHub Actions weekly. Minor and patch updates are grouped into one pull request per ecosystem. Verified Dependabot minor and patch PRs are squash-merged only after CI passes `npm run build` and `npm run lint` for the same PR revision, then the workflow triggers a GitHub Pages deployment. Major updates and PRs without a recognized minor or patch update type are left for manual review.
+
 ## Font
 
 This project uses the [More Perfect DOS VGA](https://laemeur.sdf.org/fonts/) font by LÆMEUR (`MorePerfectDOSVGA.ttf`). The original glyphs were designed by IBM and converted to TrueType by Zeh Fernando. More Perfect DOS VGA is free for all use, commercial and non-commercial.
